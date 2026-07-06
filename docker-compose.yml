@@ -1,0 +1,48 @@
+version: '3.8'
+
+services:
+  # Le serveur de stockage MinIO
+  minio:
+    image: quay.io/minio/minio:latest
+    container_name: minio_server
+    volumes:
+      - minio_data:/data
+    environment:
+      MINIO_ROOT_USER: bankai
+      MINIO_ROOT_PASSWORD: bankai255 # À changer impérativement
+    command: server /data --console-address ":9001"
+    networks:
+      - minio_network
+    # On n'expose PAS les ports de MinIO directement sur l'hôte, seul Apache y aura accès
+
+  # Le Reverse Proxy Apache
+  apache-proxy:
+    image: httpd:2.4
+    container_name: apache_proxy
+    ports:
+      - "8585:8585" # Relais API
+      - "8686:8686" # Relais Interface Web
+    volumes:
+      # Injecte notre configuration personnalisée dans le conteneur Apache
+      - ./apache-config/minio-proxy.conf:/usr/local/apache2/conf/extra/minio-proxy.conf
+    entrypoint: /bin/sh -c "
+      echo 'Include conf/extra/minio-proxy.conf' >> /usr/local/apache2/conf/httpd.conf &&
+      echo 'Listen 8585' >> /usr/local/apache2/conf/httpd.conf &&
+      echo 'Listen 8686' >> /usr/local/apache2/conf/httpd.conf &&
+      sed -i 's/#LoadModule proxy_module/LoadModule proxy_module/' /usr/local/apache2/conf/httpd.conf &&
+      sed -i 's/#LoadModule proxy_http_module/LoadModule proxy_http_module/' /usr/local/apache2/conf/httpd.conf &&
+      sed -i 's/#LoadModule proxy_wstunnel_module/LoadModule proxy_wstunnel_module/' /usr/local/apache2/conf/httpd.conf &&
+      sed -i 's/#LoadModule rewrite_module/LoadModule rewrite_module/' /usr/local/apache2/conf/httpd.conf &&
+      httpd-foreground"
+    networks:
+      - minio_network
+    depends_on:
+      - minio
+
+networks:
+  minio_network:
+    driver: bridge
+
+volumes:
+  minio_data:
+    driver: local
